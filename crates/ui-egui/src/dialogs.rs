@@ -2827,18 +2827,20 @@ fn refuse_ok_during_interaction(app: &mut DesignApp, mut d: Dialog) -> Result<Di
     Err(FINISH_OPEN_INTERACTION.into())
 }
 
-/// Whether command `id` runs Undo or Redo: `edit.undo`, `edit.redo`, or a script with one of them
-/// among its steps. A script that runs another script counts, since that script's text may come
-/// from an earlier step's result.
+/// Whether command `id` moves through the undo history: `edit.undo`, `edit.redo`, the History
+/// panel's `edit.history.*` commands, or a script with one of them among its steps. A script that
+/// runs another script counts, since that script's text may come from an earlier step's result.
 pub(crate) fn runs_history(id: &str, params: &Value) -> bool {
+    fn moves(id: &str) -> bool {
+        matches!(id, "edit.undo" | "edit.redo") || id.starts_with("edit.history.")
+    }
     match id {
-        "edit.undo" | "edit.redo" => true,
         "script.run" => params
             .get("text")
             .and_then(Value::as_str)
             .and_then(|t| designcraft_engine::script::parse(t).ok())
-            .is_some_and(|steps| steps.iter().any(|s| matches!(s.command.as_str(), "edit.undo" | "edit.redo" | "script.run"))),
-        _ => false,
+            .is_some_and(|steps| steps.iter().any(|s| moves(&s.command) || s.command == "script.run")),
+        _ => moves(id),
     }
 }
 
@@ -3991,12 +3993,8 @@ pub fn cancel(app: &mut DesignApp) {
         {
             let _ = app.run("app.language", json!({"lang": lang}));
         }
-        // The Color Theme shown while choosing goes back too.
-        if let Some(b) = d.fields.get("openedBrightness").and_then(Value::as_str)
-            && b != app.ui.brightness.id()
-        {
-            let _ = app.run("window.brightness", json!({"brightness": b}));
-        }
+        // The theme shown while choosing goes back too.
+        app.appearance.drop_draft();
     }
 }
 
@@ -4937,12 +4935,14 @@ fn confirm_part4(app: &mut DesignApp, d: Dialog) -> Result<Value, String> {
             };
             app.run(view, json!({}))?;
             app.run("window.richBlack", json!({"on": d.b("richBlack")}))?;
-            // Interface: the theme (already showing, unless set without a click) and the Tools panel.
-            if let Some(b) = d.fields.get("brightness").and_then(Value::as_str).filter(|b| *b != app.ui.brightness.id()) {
-                app.run("window.brightness", json!({"brightness": b}))?;
-            }
+            // Interface: the theme (already showing; one suite write for what changed) and the Tools panel.
+            app.appearance.commit_draft(&mut app.ui.theme);
+            app.restyle = true;
             if d.fields.contains_key("toolsColumns") {
                 app.run("window.toolsDoubleColumn", json!({"on": d.s("toolsColumns") == "double"}))?;
+            }
+            if d.fields.contains_key("controlBarDock") {
+                app.run("window.controlBarDock", json!({"dock": d.s("controlBarDock")}))?;
             }
             if let Some(v) = d.n("uiScale") {
                 app.run("window.uiScale", json!({"scale": v / 100.0}))?;

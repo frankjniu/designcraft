@@ -264,6 +264,7 @@ fn compose_cell(doc: &Document, cell: &Cell, w: f64, opts: &ComposeOptions, host
         page: None,
         parent: host.parent,
         grid: None,
+        frame_grid: None,
         left_page: host.left_page,
         right_page: host.right_page,
         page_rect: None,
@@ -489,7 +490,9 @@ pub(crate) fn place_table(
     // InDesign measures Space Before from the previous line's baseline (the descenders may hang
     // into it), as it measures text after the table from the table's bottom.
     let mut y = match cur.last_baseline {
-        Some(b) => b + cur.pending + o.space_before,
+        // A table's space after does not carry into a table directly below it (only the next table's
+        // space before counts).
+        Some(b) => b + if cur.after_table { 0.0 } else { cur.pending } + o.space_before,
         None => col.y0,
     };
     // A keep-all anchor makes a table atomic: it moves to the first following column (in any
@@ -642,6 +645,7 @@ pub(crate) fn place_table(
     );
     cur.last_baseline = Some(y);
     cur.last_descent = 0.0;
+    cur.after_table = true;
     cur.pending = o.space_after;
     true
 }
